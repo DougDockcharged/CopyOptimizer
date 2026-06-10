@@ -20,7 +20,10 @@ import {
   EyeOff,
   Layers,
   Gauge,
-  Upload
+  Upload,
+  Pencil,
+  X,
+  Check
 } from 'lucide-react';
 import { generateAmazonListing, getConciergeStep, generateMadeUpData } from './lib/anthropic';
 import { parseKeywords, cn } from './lib/utils';
@@ -60,6 +63,8 @@ export default function App() {
   const [selectedSuggestions, setSelectedSuggestions] = useState<string[]>([]);
   const [listing, setListing] = useState<ListingSections | null>(null);
   const [intakeResolved, setIntakeResolved] = useState(false);
+  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  const [editValue, setEditValue] = useState('');
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('momentum-theme');
@@ -127,6 +132,58 @@ export default function App() {
   };
 
   useEffect(scrollToBottom, [messages, isLoading, showChat]);
+
+  const startEdit = (index: number) => {
+    setEditingIndex(index);
+    setEditValue(messages[index].content);
+  };
+
+  const cancelEdit = () => {
+    setEditingIndex(null);
+    setEditValue('');
+  };
+
+  const saveEdit = () => {
+    if (editingIndex === null) return;
+    const trimmed = editValue.trim();
+    if (!trimmed) {
+      cancelEdit();
+      return;
+    }
+
+    // Find the assistant question that came right before this user answer.
+    // That assistant message holds the `field` this answer was meant for.
+    const assistantBefore = messages.slice(0, editingIndex).reverse().find(m => m.role === 'assistant');
+    const field = assistantBefore?.field;
+
+    if (field) {
+      const updated: ProductData = { ...productData };
+      if (field === 'keyFeatures') {
+        // keyFeatures is an append-list; we replace only the last entry
+        // that matches the old answer.
+        const oldAnswer = messages[editingIndex].content;
+        const idx = updated.keyFeatures.lastIndexOf(oldAnswer);
+        if (idx >= 0) {
+          updated.keyFeatures = [...updated.keyFeatures];
+          updated.keyFeatures[idx] = trimmed;
+        } else {
+          updated.keyFeatures = [...updated.keyFeatures, trimmed];
+        }
+      } else if (field === 'keywordList') {
+        const kws = parseKeywords(trimmed);
+        if (kws.length > 0) updated.keywordList = kws;
+      } else if (field === 'competitorAsin' && /^[B][A-Z0-9]{9}$/.test(trimmed)) {
+        updated.competitorAsin = `https://www.amazon.com/dp/${trimmed}`;
+      } else {
+        // @ts-ignore - dynamic field assignment
+        updated[field] = trimmed;
+      }
+      setProductData(updated);
+    }
+
+    setMessages(prev => prev.map((m, i) => (i === editingIndex ? { ...m, content: trimmed } : m)));
+    cancelEdit();
+  };
 
   const truncateToFullStop = (text: string, limit: number): string => {
     if (text.length <= limit) return text;
@@ -693,25 +750,71 @@ export default function App() {
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   className={cn(
-                    "flex gap-4 max-w-[85%]",
+                    "flex gap-4 max-w-[85%] group",
                     msg.role === 'user' ? "ml-auto flex-row-reverse" : ""
                   )}
                 >
                   <div className={cn(
                     "w-8 h-8 rounded-full flex items-center justify-center shrink-0 border",
-                    msg.role === 'assistant' 
-                      ? "bg-accent-500/10 border-accent-500/30 text-accent-500" 
+                    msg.role === 'assistant'
+                      ? "bg-accent-500/10 border-accent-500/30 text-accent-500"
                       : "bg-elevated border-line-strong text-ink-primary"
                   )}>
                     {msg.role === 'assistant' ? <Bot className="w-4 h-4" /> : <User className="w-4 h-4" />}
                   </div>
-                  <div className="space-y-3">
-                    <div className={cn(
-                      "px-4 py-3 rounded-lg text-sm leading-relaxed",
-                      msg.role === 'assistant' ? "bg-surface border border-line-subtle" : "bg-accent-500 text-canvas font-medium"
-                    )}>
-                      {msg.content}
-                    </div>
+                  <div className="space-y-3 min-w-0 flex-1">
+                    {editingIndex === i ? (
+                      <div className="bg-canvas border-2 border-accent-500 rounded-lg p-2 shadow-lg">
+                        <textarea
+                          value={editValue}
+                          onChange={(e) => setEditValue(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.shiftKey) {
+                              e.preventDefault();
+                              saveEdit();
+                            }
+                            if (e.key === 'Escape') cancelEdit();
+                          }}
+                          autoFocus
+                          rows={2}
+                          className="w-full bg-transparent border-none focus:ring-0 text-sm px-2 py-1.5 resize-none text-ink-primary"
+                        />
+                        <div className="flex justify-end gap-1 pt-1">
+                          <button
+                            onClick={cancelEdit}
+                            className="px-3 py-1 text-xs font-medium text-ink-secondary hover:bg-elevated rounded-md transition-colors"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            onClick={saveEdit}
+                            disabled={!editValue.trim()}
+                            className="px-3 py-1 text-xs font-bold text-white bg-accent-500 hover:bg-accent-500/90 rounded-md transition-colors disabled:opacity-50"
+                          >
+                            Save
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-start gap-1.5">
+                        {msg.role === 'user' && !listing && (
+                          <button
+                            onClick={() => startEdit(i)}
+                            className="opacity-0 group-hover:opacity-100 p-1.5 rounded-md hover:bg-elevated text-ink-tertiary hover:text-accent-500 transition-all shrink-0 mt-1"
+                            aria-label="Edit this answer"
+                            title="Edit"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        <div className={cn(
+                          "px-4 py-3 rounded-lg text-sm leading-relaxed",
+                          msg.role === 'assistant' ? "bg-surface border border-line-subtle" : "bg-accent-500 text-canvas font-medium"
+                        )}>
+                          {msg.content}
+                        </div>
+                      </div>
+                    )}
                     {msg.role === 'assistant' && msg.suggestions && i === messages.length - 1 && (
                       <div className="flex flex-wrap gap-2">
                         {msg.field === 'keywordList' && (
@@ -722,16 +825,29 @@ export default function App() {
                             <Upload className="w-3 h-3" /> Upload Keyword File
                           </button>
                         )}
-                        {msg.suggestions.map((s, si) => (
-                          <button
-                            key={si}
-                            onClick={() => handleSendMessage(s)}
-                            disabled={isLoading}
-                            className="px-3 py-1.5 border rounded-full text-xs transition-all bg-surface hover:bg-accent-500 hover:border-accent-500 hover:text-white border-line-subtle disabled:opacity-50 disabled:cursor-not-allowed"
-                          >
-                            {s}
-                          </button>
-                        ))}
+                        {msg.suggestions.map((s, si) => {
+                          const isSelected = selectedSuggestions.includes(s);
+                          return (
+                            <button
+                              key={si}
+                              onClick={() => {
+                                setSelectedSuggestions(prev =>
+                                  isSelected ? prev.filter(t => t !== s) : [...prev, s]
+                                );
+                              }}
+                              disabled={isLoading}
+                              className={cn(
+                                "px-3 py-1.5 border rounded-full text-xs transition-all flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed",
+                                isSelected
+                                  ? "bg-accent-500 border-accent-500 text-white shadow-md"
+                                  : "bg-surface hover:bg-elevated border-line-subtle text-ink-primary"
+                              )}
+                            >
+                              {isSelected && <Check className="w-3 h-3" />}
+                              {s}
+                            </button>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -767,27 +883,52 @@ export default function App() {
               listing && "translate-y-40 opacity-0"
             )}>
               <div className="mb-4 sm:mb-8 pb-[env(safe-area-inset-bottom)]">
-                <div className="bg-canvas/80 backdrop-blur-2xl border border-line-subtle p-2 rounded-2xl shadow-2xl flex items-end gap-2 group focus-within:border-accent-500/50 transition-colors">
-                  <textarea 
-                    ref={textareaRef}
-                    placeholder="Type your answer, paste details, or click a suggestion..." 
-                    value={inputValue}
-                    onChange={(e) => setInputValue(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey) {
-                        e.preventDefault();
-                        handleSendMessage(inputValue);
+                <div className="bg-canvas/80 backdrop-blur-2xl border border-line-subtle rounded-2xl shadow-2xl group focus-within:border-accent-500/50 transition-colors">
+                  {selectedSuggestions.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 px-3 pt-3">
+                      {selectedSuggestions.map((s, i) => (
+                        <span
+                          key={i}
+                          className="inline-flex items-center gap-1 pl-2.5 pr-1 py-0.5 bg-accent-500/10 border border-accent-500/30 text-accent-500 text-xs rounded-full"
+                        >
+                          {s}
+                          <button
+                            onClick={() => setSelectedSuggestions(prev => prev.filter(t => t !== s))}
+                            className="hover:bg-accent-500/20 rounded-full p-0.5 transition-colors"
+                            aria-label="Remove"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="p-2 flex items-end gap-2">
+                    <textarea
+                      ref={textareaRef}
+                      placeholder={
+                        selectedSuggestions.length > 0
+                          ? "Add more details, or hit send →"
+                          : "Type your answer, paste details, or click a suggestion..."
                       }
-                    }}
-                    className="flex-1 bg-transparent border-none focus:ring-0 text-sm px-3 py-3 resize-none min-h-[44px] max-h-[160px] scrollbar-none"
-                  />
-                  <button 
-                    onClick={() => handleSendMessage(inputValue)}
-                    disabled={!inputValue.trim() && selectedSuggestions.length === 0}
-                    className="mb-1 p-3 bg-accent-grad text-white rounded-xl transition-all hover:scale-105 active:scale-95 disabled:opacity-50 disabled:scale-100 shadow-lg shadow-accent-500/25 flex items-center justify-center shrink-0"
-                  >
-                    <Send className="w-4 h-4" />
-                  </button>
+                      value={inputValue}
+                      onChange={(e) => setInputValue(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          handleSendMessage(inputValue);
+                        }
+                      }}
+                      className="flex-1 bg-transparent border-none focus:ring-0 text-sm px-3 py-3 resize-none min-h-[44px] max-h-[160px] scrollbar-none"
+                    />
+                    <button
+                      onClick={() => handleSendMessage(inputValue)}
+                      disabled={!inputValue.trim() && selectedSuggestions.length === 0}
+                      className="mb-1 p-3 bg-accent-grad text-white rounded-xl transition-all hover:scale-105 active:scale-95 disabled:opacity-50 disabled:scale-100 shadow-lg shadow-accent-500/25 flex items-center justify-center shrink-0"
+                    >
+                      <Send className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
