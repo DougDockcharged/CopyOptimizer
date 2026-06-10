@@ -1,0 +1,28 @@
+Open your terminal or command prompt inside the project folder.
+
+Run the following command to install the Vercel CLI (assuming you have Node.js installed):
+npm i -g vercel
+
+Once installed, run the deploy command: vercel
+
+It will prompt you to log in. Use the arrow keys to select your login method (e.g., GitHub or Email) and hit Enter. 
+
+A browser window will open to authenticate you.  Return to the terminal and answer the setup prompts:
+Set up and deploy? -> Y
+Which scope do you want to deploy to? -> Hit Enter to select your new account.
+Link to existing project? -> NWhat's your project's name? -> Hit Enter to accept the default, or type a new one.
+In which directory is your code located? -> Hit Enter for ./Wait for the upload to finish. 
+
+If you need to add environment variables, you can do so in the Vercel dashboard after it deploys, and then run vercel --prod to redeploy the site live.
+
+
+then in browser open vercel, access the project.
+On left menu, select enviroment variable, create anew variable:
+VITE_ANTHROPIC_API_KEY
+in value box, add the claude key.
+
+create another variable:
+ADMIN_PASSWORD
+type the passowrd
+
+this password is used to access the leads.
